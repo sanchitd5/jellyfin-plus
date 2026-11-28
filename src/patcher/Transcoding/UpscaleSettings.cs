@@ -59,6 +59,23 @@ namespace Jellyfin.Plugin.Plus.Patcher
         /// </summary>
         public double SrMinScaleFactor { get; set; } = 1.60;
 
+        /// <summary>
+        /// Intel only: offer the ONNX neural levels, which run through OpenVINO. Off by default: bench
+        /// measured about 1.4 fps at 360p and 0.5 fps at 720p on an A380. Off keeps them withheld
+        /// as UpscaleEngine.NotMeasuredOnIntel. No effect on any other GPU.
+        /// </summary>
+        public bool IntelNeuralAllowed { get; set; }
+
+        /// <summary>
+        /// Intel only: a source shorter than this, upscaled by an FSRCNNX level, runs the network to
+        /// round_even(source * IntelLowResIntermediateScale) and finishes with a bicubic scale to the
+        /// target. Measured +1.08 dB over plain scaling at 360p (bench). 0 turns it off.
+        /// </summary>
+        public int IntelLowResMaxSourceHeight { get; set; } = 480;
+
+        /// <summary>The intermediate scale of that route. Clamped to 1.0 to 2.0 when read.</summary>
+        public double IntelLowResIntermediateScale { get; set; } = 1.5;
+
         public int MaxSourceHeight { get; set; } = 1440;
 
         public int MaxConcurrent { get; set; } = 4;
@@ -83,9 +100,19 @@ namespace Jellyfin.Plugin.Plus.Patcher
         /// codec the client negotiated. A named encoder is used only when ffmpeg actually has it
         /// AND the session declared the corresponding codec as playable - otherwise the
         /// client-negotiated codec wins, because handing a client a codec it cannot decode is a
-        /// black screen rather than a worse picture.
+        /// black screen rather than a worse picture. On an Intel GPU an NVENC name is treated as
+        /// auto and the QSV encoder for the codec is used.
         /// </summary>
         public string Encoder { get; set; } = "hevc_nvenc";
+
+        /// <summary>
+        /// The GPU vendor to treat this server as having: auto, nvidia, intel, none. Mirrors
+        /// PluginConfiguration.GpuVendor. Read by GpuDetector to build the capability record the
+        /// probe, the status route and the session record report, and through it by the encoder
+        /// choice and the end of the chain, but only when an Intel GPU was actually found; any
+        /// other server's command lines do not depend on it (docs/architecture/GPU_VENDORS.md).
+        /// </summary>
+        public string GpuVendor { get; set; } = "auto";
 
         public bool ForceTranscode { get; set; }
 
@@ -165,6 +192,23 @@ namespace Jellyfin.Plugin.Plus.Patcher
 
         /// <summary>Master switch for neural super-resolution. When false no session can turn it on.</summary>
         public bool NeuralAllowed { get; set; } = true;
+
+        /// <summary>
+        /// Route the ONNX neural levels by upright source height. Mirrors
+        /// PluginConfiguration.NeuralMaxSourceHeight. 0 (the default) changes nothing. Above 0, at or
+        /// below it the neural level is used (chosen automatically only when nothing names one, an
+        /// operator set this, and, on Intel, the OpenVINO provider is installed); above it a neural
+        /// level that was asked for is not run and the shader path is. Read by
+        /// UpscaleEngine.Decide; docs/architecture/GPU_VENDORS.md 5.4.
+        /// </summary>
+        public int NeuralMaxSourceHeight { get; set; }
+
+        /// <summary>
+        /// Decode on a detected Intel GPU and map the VA-API surfaces to Vulkan. Mirrors
+        /// PluginConfiguration.IntelHardwareDecode. Default off, which changes nothing anywhere.
+        /// Read by UpscaleEngine.DecideHardwareDecode; docs/architecture/GPU_VENDORS.md 5.6.
+        /// </summary>
+        public bool IntelHardwareDecode { get; set; }
 
         /// <summary>
         /// Game temporal upscaler applied by default: off, fsr2, dlss, dlaa. OFF, and it stays
